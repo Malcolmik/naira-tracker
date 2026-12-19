@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Naira Tracker · Daily NGN exchange rates</title>
+<meta name="description" content="Daily Naira exchange rates against USD, GBP, EUR and more, updated automatically every morning.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f7f5; --card: #ffffff; --ink: #14201a; --muted: #5d6b63; --line: #e3e7e4;
+    --green: #0a7a43; --green-soft: #e3f3ea; --red: #b4321f; --red-soft: #fbe9e6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 48px; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: -0.02em; }
+  h1 span { color: var(--green); }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .updated { font-size: 13px; color: var(--muted); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green); margin-right: 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .hero { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  .hero-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; }
+  .pair { font-size: 13px; color: var(--muted); font-weight: 500; }
+  .big { font-family: "JetBrains Mono", monospace; font-size: 40px; font-weight: 500; letter-spacing: -0.02em; margin-top: 4px; }
+  .chg { display: inline-block; font-size: 13px; font-weight: 600; padding: 3px 8px; border-radius: 6px; margin-top: 6px; }
+  .up { color: var(--red); background: var(--red-soft); }      /* more Naira per unit = Naira weaker */
+  .down { color: var(--green); background: var(--green-soft); }
+  .flat { color: var(--muted); background: var(--bg); }
+  .controls { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 3px; flex-wrap: wrap; }
+  .seg button { border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 500; color: var(--muted); padding: 6px 11px; border-radius: 6px; cursor: pointer; }
+  .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .chart-box { position: relative; height: 340px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 16px; }
+  .mini { cursor: pointer; transition: border-color .15s; }
+  .mini:hover { border-color: #b9c4be; }
+  .mini.on { border-color: var(--green); }
+  .mini .v { font-family: "JetBrains Mono", monospace; font-size: 20px; margin-top: 4px; }
+  .mini .row { display: flex; justify-content: space-between; align-items: center; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .conv { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .conv input, .conv select { font: inherit; font-size: 15px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+  .conv input { width: 140px; }
+  .result { font-family: "JetBrains Mono", monospace; font-size: 22px; margin-top: 12px; }
+  .stats td { padding: 6px 0; font-size: 14px; }
+  .stats td:last-child { text-align: right; font-family: "JetBrains Mono", monospace; }
+  .stats td:first-child { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; }
+  footer { margin-top: 28px; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  a { color: var(--green); }
+  .err { color: var(--red); padding: 40px; text-align: center; }
+  @media (max-width: 700px) {
+    .two { grid-template-columns: 1fr; }
+    .controls { align-items: flex-start; }
+    .big { font-size: 32px; }
+    .grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .mini { padding: 14px; }
+    .mini .v { font-size: 16px; }
+    .mini .pair { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Naira <span>Tracker</span></h1>
+      <div class="sub">Daily NGN exchange rates, collected automatically every morning.</div>
+    </div>
+    <div class="updated" id="updated"></div>
+  </header>
+
+  <div id="app">
+    <div class="card hero">
+      <div class="hero-top">
+        <div>
+          <div class="pair" id="pair">1 USD in Naira</div>
+          <div class="big" id="big">…</div>
+          <div class="chg flat" id="chg"></div>
+        </div>
+        <div class="controls">
+          <div class="seg" id="ranges">
+            <button data-d="30">1M</button><button data-d="90">3M</button>
+            <button data-d="180">6M</button><button data-d="365" class="on">1Y</button>
+            <button data-d="0">All</button>
+          </div>
+        </div>
+      </div>
+      <div class="chart-box"><canvas id="chart"></canvas></div>
+    </div>
+
+    <div class="grid" id="minis"></div>
+
+    <div class="two">
+      <div class="card">
+        <h2>Converter</h2>
+        <div class="conv">
+          <input id="amt" type="number" value="100" min="0" step="any">
+          <select id="from"></select>
+          <span>to</span>
+          <select id="to"></select>
+        </div>
+        <div class="result" id="result"></div>
+      </div>
+      <div class="card">
+        <h2 id="statsTitle">Stats</h2>
+        <table class="stats" id="stats"></table>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <span>Red means the Naira weakened, green means it strengthened. Rates are mid-market reference rates from open sources, not bank or parallel-market quotes.</span>
+    <span><a href="data/rates.csv" download>Download CSV</a></span>
+  </footer>
+</div>
+
+<script>
+const NAMES = { usd: "US Dollar", gbp: "British Pound", eur: "Euro", cad: "Canadian Dollar", cny: "Chinese Yuan", ghs: "Ghanaian Cedi", zar: "South African Rand" };
+const SYMBOL = { usd: "$", gbp: "£", eur: "€", cad: "C$", cny: "¥", ghs: "₵", zar: "R" };
+let rows = [], cur = "usd", range = 365, chart;
+
+const fmt = (n, d = 2) => n.toLocaleString("en-NG", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (a, b) => (b ? ((a - b) / b) * 100 : 0);
+
+function chgClass(p) { return Math.abs(p) < 0.005 ? "flat" : p > 0 ? "up" : "down"; }
+function chgText(p, label) {
+  const sign = p > 0 ? "+" : "";
+  return `${sign}${p.toFixed(2)}% ${label}`;
+}
+
+async function loadCSV() {
+  const bust = "?t=" + Date.now();
+  const tries = ["data/rates.csv" + bust];
+  // On GitHub Pages, also try the raw file so the page is fresh even before Pages rebuilds.
+  const host = location.hostname;
+  if (host.endsWith("github.io")) {
+    const owner = host.split(".")[0];
+    const repo = location.pathname.split("/").filter(Boolean)[0] || `${owner}.github.io`;
+    tries.unshift(`https://raw.githubusercontent.com/${owner}/${repo}/main/data/rates.csv${bust}`);
+  }
+  for (const url of tries) {
+    try {
+      const r = await fetch(url, { cache: "no-store" });
+      if (r.ok) return await r.text();
+    } catch (e) {}
+  }
+  throw new Error("Could not load data/rates.csv");
+}
+
+function parse(text) {
+  const [head, ...lines] = text.trim().split(/\r?\n/);
+  const keys = head.split(",");
+  return lines.map(l => {
+    const v = l.split(","), o = {};
+    keys.forEach((k, i) => o[k] = k === "date" || k === "source" ? v[i] : (v[i] ? +v[i] : null));
+    return o;
+  }).filter(r => r.date);
+}
+
+function windowed() {
+  if (!range) return rows;
+  const cut = new Date(rows[rows.length - 1].date);
+  cut.setDate(cut.getDate() - range);
+  const iso = cut.toISOString().slice(0, 10);
+  return rows.filter(r => r.date >= iso);
+}
+
+function valueAgo(key, days) {
+  const last = new Date(rows[rows.length - 1].date);
+  last.setDate(last.getDate() - days);
+  const iso = last.toISOString().slice(0, 10);
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i].date <= iso && rows[i][key]) return rows[i][key];
+  return rows[0][key];
+}
+
+function renderHero() {
+  const w = windowed().filter(r => r[cur] != null);
+  const last = w[w.length - 1], first = w[0];
+  const p = pct(last[cur], first[cur]);
+  const label = range ? { 30: "in 1 month", 90: "in 3 months", 180: "in 6 months", 365: "in 1 year" }[range] : "since " + first.date;
+  document.getElementById("pair").textContent = `1 ${cur.toUpperCase()} (${NAMES[cur]}) in Naira`;
+  document.getElementById("big").textContent = "₦" + fmt(last[cur]);
+  const c = document.getElementById("chg");
+  c.className = "chg " + chgClass(p);
+  c.textContent = chgText(p, label);
+
+  const color = p > 0 ? "#b4321f" : "#0a7a43";
+  const ctx = document.getElementById("chart");
+  const data = { labels: w.map(r => r.date), datasets: [{ data: w.map(r => r[cur]), borderColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15, fill: true,
+    backgroundColor: c2 => { const g = c2.chart.ctx.createLinearGradient(0, 0, 0, 340); g.addColorStop(0, color + "33"); g.addColorStop(1, color + "00"); return g; } }] };
+  if (chart) { chart.data = data; chart.update(); return; }
+  chart = new Chart(ctx, { type: "line", data, options: {
+    responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+    plugins: { legend: { display: false }, tooltip: { callbacks: { label: t => " ₦" + fmt(t.parsed.y) } } },
+    scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 7, color: "#5d6b63" } },
+              y: { grid: { color: "#eef1ef" }, ticks: { color: "#5d6b63", callback: v => "₦" + fmt(v, 0) } } } } });
+}
+
+function renderMinis() {
+  const last = rows[rows.length - 1];
+  const keys = Object.keys(NAMES).filter(k => last[k] != null);
+  document.getElementById("minis").innerHTML = keys.map(k => {
+    const p = pct(last[k], valueAgo(k, 30));
+    return `<div class="card mini ${k === cur ? "on" : ""}" data-k="${k}">
+      <div class="row"><span class="pair">${k.toUpperCase()} · ${NAMES[k]}</span></div>
+      <div class="v">₦${fmt(last[k])}</div>
+      <span class="chg ${chgClass(p)}">${chgText(p, "30d")}</span></div>`;
+  }).join("");
+  document.querySelectorAll(".mini").forEach(el => el.onclick = () => { cur = el.dataset.k; renderAll(); });
+}
+
+function renderStats() {
+  const w = windowed().map(r => r[cur]).filter(v => v != null);
+  const hi = Math.max(...w), lo = Math.min(...w), avg = w.reduce((a, b) => a + b, 0) / w.length;
+  const last = rows[rows.length - 1][cur];
+  document.getElementById("statsTitle").textContent = `${cur.toUpperCase()}/NGN stats (${range ? range + " days" : "all time"})`;
+  document.getElementById("stats").innerHTML = [
+    ["High", "₦" + fmt(hi)], ["Low", "₦" + fmt(lo)], ["Average", "₦" + fmt(avg)],
+    ["Today vs average", (last >= avg ? "+" : "") + pct(last, avg).toFixed(2) + "%"],
+    ["Days recorded", w.length.toLocaleString()],
+  ].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("");
+}
+
+function setupConverter() {
+  const last = rows[rows.length - 1];
+  const opts = ["ngn", ...Object.keys(NAMES).filter(k => last[k] != null)];
+  const label = k => k === "ngn" ? "NGN" : k.toUpperCase();
+  const from = document.getElementById("from"), to = document.getElementById("to");
+  from.innerHTML = to.innerHTML = opts.map(k => `<option value="${k}">${label(k)}</option>`).join("");
+  from.value = "usd"; to.value = "ngn";
+  const calc = () => {
+    const amt = +document.getElementById("amt").value || 0;
+    const inNgn = from.value === "ngn" ? amt : amt * last[from.value];
+    const out = to.value === "ngn" ? inNgn : inNgn / last[to.value];
+    const sym = to.value === "ngn" ? "₦" : (SYMBOL[to.value] || "");
+    document.getElementById("result").textContent = sym + fmt(out);
+  };
+  [from, to, document.getElementById("amt")].forEach(el => el.oninput = calc);
+  calc();
+}
+
+function renderAll() { renderHero(); renderMinis(); renderStats(); }
+
+document.querySelectorAll("#ranges button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#ranges button").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); range = +b.dataset.d; renderHero(); renderStats();
+});
+
+loadCSV().then(t => {
+  rows = parse(t);
+  if (!rows.length) throw new Error("No data yet. Run the workflow once.");
+  const last = rows[rows.length - 1];
+  document.getElementById("updated").innerHTML = `<span class="dot"></span>Last updated ${last.date} · ${rows.length} days of data`;
+  renderAll(); setupConverter();
+}).catch(e => { document.getElementById("app").innerHTML = `<div class="card err">${e.message}</div>`; });
+</script>
+</body>
+</html>

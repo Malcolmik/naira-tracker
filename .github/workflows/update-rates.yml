@@ -1,0 +1,55 @@
+name: Update Naira rates
+
+on:
+  schedule:
+    # 08:23 Lagos time (07:23 UTC), every day
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+    inputs:
+      backfill_days:
+        description: "Also backfill this many past days (0 = no backfill)"
+        required: false
+        default: "0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-rates
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Backfill history
+        if: github.event_name == 'workflow_dispatch' && inputs.backfill_days != '0'
+        run: python scripts/backfill.py "${{ inputs.backfill_days }}"
+
+      - name: Fetch today's rates
+        run: python scripts/fetch_rates.py
+
+      - name: Commit if changed
+        env:
+          # Commits are authored as you so they count on your contribution graph.
+          # Defaults to your GitHub noreply address; override with repo variables if you like.
+          NAME: ${{ vars.COMMIT_NAME || github.actor }}
+          EMAIL: ${{ vars.COMMIT_EMAIL || format('{0}+{1}@users.noreply.github.com', github.actor_id, github.actor) }}
+        run: |
+          git config user.name "$NAME"
+          git config user.email "$EMAIL"
+          git add data/
+          if git diff --cached --quiet; then
+            echo "No changes."
+            exit 0
+          fi
+          DATE=$(python -c "import json;print(json.load(open('data/latest.json'))['date'])")
+          USD=$(python -c "import json;print(f\"{float(json.load(open('data/latest.json'))['usd']):,.2f}\")")
+          git commit -m "data: rates for $DATE (USD/NGN $USD)"
+          git push
